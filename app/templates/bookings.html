@@ -42,6 +42,11 @@
   <button type="submit" {{ "disabled" if needs_google_connect else "" }}>Sync from Sheet</button>
 </form>
 
+<p class="muted">
+  <a href="/bookings/export/guests.csv">Export guest emails (CSV)</a>
+  — email, first name and check-in date for every past stay (excludes cancellations and no-shows), ready for a Gmail mail merge.
+</p>
+
 <table>
   <thead>
     <tr>

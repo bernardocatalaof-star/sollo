@@ -1,14 +1,17 @@
+import csv
+import io
 from datetime import date
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
 from app.fees import calculate_booking_fees
+from app.guest_export import guests_who_stayed
 from app.models import Booking, Cabin, StayFlag
 from app.sheets_sync import GoogleNotConnectedError, oauth_is_connected, sync_bookings
 
@@ -170,4 +173,24 @@ def trigger_sync(db: Session = Depends(get_db)):
         f"&created={result.created}&updated={result.updated}"
         f"&skipped={result.skipped}&removed={result.removed}",
         status_code=303,
+    )
+
+
+@router.get("/bookings/export/guests.csv")
+def export_guest_emails(db: Session = Depends(get_db)):
+    """Email, first name and check-in date for every past, non-cancelled,
+    non-no-show stay -- sorted by check-in -- ready to import into a Google
+    Sheet for a Gmail mail merge."""
+    contacts = guests_who_stayed(db)
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(["Email", "First Name", "Check-in"])
+    for c in contacts:
+        writer.writerow([c.email, c.first_name, c.check_in.isoformat()])
+
+    return Response(
+        content=buffer.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=sollo-guest-emails.csv"},
     )
