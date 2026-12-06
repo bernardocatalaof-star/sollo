@@ -190,7 +190,11 @@ def export_guest_emails(db: Session = Depends(get_db)):
         writer.writerow([c.email, c.first_name, c.check_in.isoformat()])
 
     return Response(
-        content=buffer.getvalue(),
-        media_type="text/csv",
+        # A leading UTF-8 BOM tells Excel (and anything else that guesses an
+        # encoding instead of assuming UTF-8) to render accents correctly --
+        # without it, a name like "Tomás" renders as "TomÃ¡s" when the CSV is
+        # just double-clicked open rather than explicitly imported as UTF-8.
+        content="﻿" + buffer.getvalue(),
+        media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": "attachment; filename=sollo-guest-emails.csv"},
     )
