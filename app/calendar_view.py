@@ -17,6 +17,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import Booking, Cabin
+from app.vacations import vacation_days_by_date, vacations_overlapping
 
 # Specific cabins get a fixed, memorable colour; anything else cycles through the
 # fallback palette below (stable as long as the cabin list doesn't change).
@@ -48,6 +49,7 @@ def cabin_colors(db: Session) -> dict[int, str]:
 class DayCell:
     day: date
     in_month: bool
+    vacation_staff: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -101,6 +103,9 @@ def month_grid(db: Session, year: int, month: int) -> list[Week]:
     bookings = [b for b in bookings if (b.status or "").strip().lower() != "cancelled"]
 
     week_dates = _calendar.Calendar(firstweekday=0).monthdatescalendar(year, month)
+    vacations = vacations_overlapping(db, week_dates[0][0], week_dates[-1][-1])
+    vacation_by_day = vacation_days_by_date(vacations)
+
     weeks = []
     for week in week_dates:
         week_start = week[0]
@@ -163,7 +168,10 @@ def month_grid(db: Session, year: int, month: int) -> list[Week]:
                 )
             )
 
-        days = [DayCell(day=d, in_month=(d.month == month)) for d in week]
+        days = [
+            DayCell(day=d, in_month=(d.month == month), vacation_staff=vacation_by_day.get(d, []))
+            for d in week
+        ]
         weeks.append(Week(days=days, bars=bars))
 
     return weeks

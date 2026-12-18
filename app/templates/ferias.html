@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Férias — Sollo{% endblock %}
+{% block container_class %}narrow{% endblock %}
+{% block content %}
+<h1>Férias da limpeza</h1>
+<p class="muted small">Dias em que uma empregada está de férias/ausente. Aparecem no <a href="/calendar">Calendar</a> com fundo diferente, e geram um aviso no <a href="/">Dashboard</a> se houver check-in ou check-out nesse dia.</p>
+
+<form method="post" action="/ferias" class="stack">
+  <input type="text" name="staff_name" placeholder="Nome (ex. Madalena)" required />
+  <div class="inline">
+    <label class="muted small">De <input type="date" name="start_date" required /></label>
+    <label class="muted small">Até <input type="date" name="end_date" required /></label>
+  </div>
+  <input type="text" name="note" placeholder="Nota (opcional)" />
+  <button type="submit">Adicionar férias</button>
+</form>
+
+<h3 class="group-title">Marcadas</h3>
+{% if not vacations %}
+<p class="muted">Sem férias marcadas.</p>
+{% else %}
+<ul class="task-list">
+  {% for v in vacations %}
+  <li class="task {{ 'doing' if v.start_date <= today <= v.end_date else '' }}">
+    <div class="task-main">
+      <span class="task-title">{{ v.staff_name }}</span>
+      <span class="task-meta">
+        <span class="muted">{{ v.start_date.strftime('%d/%m/%Y') }} a {{ v.end_date.strftime('%d/%m/%Y') }}</span>
+        {% if v.note %}<span class="muted note">{{ v.note }}</span>{% endif %}
+      </span>
+    </div>
+    <form method="post" action="/ferias/{{ v.id }}/apagar" onsubmit="return confirm('Apagar estas férias?')">
+      <button type="submit" class="icon-btn" aria-label="Apagar" title="Apagar">✕</button>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

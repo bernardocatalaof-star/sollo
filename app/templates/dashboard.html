@@ -11,6 +11,21 @@
 </div>
 {% endif %}
 
+{% if vacation_conflicts %}
+<div class="notice warning">
+  <strong>⚠ Férias da limpeza:</strong> há check-in/check-out agendado num dia em que alguém está de férias —
+  <a href="/ferias">gerir férias</a>.
+  <ul>
+    {% for c in vacation_conflicts %}
+    <li>
+      {{ c.day.strftime('%d/%m/%Y') }} — {{ c.event }} de <a href="/bookings/{{ c.booking.id }}">{{ c.booking.guest_name or "Guest" }}</a>
+      ({{ c.booking.effective_cabin.name }}) — {{ c.staff_names|join(', ') }} de férias
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
 <div class="cards">
   <div class="card">
     <div class="label">Revenue</div>

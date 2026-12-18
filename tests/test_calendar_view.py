@@ -1,7 +1,7 @@
 from datetime import date
 
 from app.calendar_view import cabin_colors, exclude_no_shows, month_grid
-from app.models import Booking, Cabin
+from app.models import Booking, Cabin, StaffVacation
 
 
 def _seed(db_session):
@@ -101,6 +101,19 @@ def test_exclude_no_shows_removes_them_for_the_landowner_calendar(db_session):
     names = {b.booking.guest_name for b in _all_bars(grid)}
     assert "No Show Guest" not in names
     assert "Ana Silva" in names  # unrelated bookings still show
+
+
+def test_month_grid_marks_days_covered_by_a_staff_vacation(db_session):
+    _seed(db_session)
+    db_session.add(StaffVacation(staff_name="Madalena", start_date=date(2026, 8, 12), end_date=date(2026, 8, 14)))
+    db_session.commit()
+
+    grid = month_grid(db_session, 2026, 8)
+    cells = {c.day: c.vacation_staff for week in grid for c in week.days}
+
+    assert cells[date(2026, 8, 13)] == ["Madalena"]
+    assert cells[date(2026, 8, 11)] == []
+    assert cells[date(2026, 8, 15)] == []
 
 
 def test_month_grid_renders_a_stay_as_one_bar_not_per_day_tags(db_session):

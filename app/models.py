@@ -256,6 +256,23 @@ class GasLog(Base):
     emptied_at: Mapped[datetime] = mapped_column(DateTime)
 
 
+class StaffVacation(Base):
+    """A block of days a cleaning-staff member (e.g. Madalena) is away --
+    shown with a different background on the Calendar days it covers, and
+    flagged on the Dashboard when a booking's check-in or check-out lands on
+    one of those days, since that's when the absence actually matters: no
+    one lined up to do the turnover clean. Managed from /ferias."""
+
+    __tablename__ = "staff_vacations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    staff_name: Mapped[str] = mapped_column(String(80), default="")
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)  # inclusive
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
 class SeasonTemplate(Base):
     """A season change-over checklist (Inverno / Verão). During its reminder
     months the Tarefas page shows a banner until it's activated (creating one

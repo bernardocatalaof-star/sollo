@@ -25,7 +25,8 @@
     <div class="cal-week">
       <div class="cal-week-daynums">
         {% for cell in week.days %}
-        <div class="cal-daynum-cell {{ '' if cell.in_month else 'outside' }} {{ 'today' if cell.day == today else '' }}">
+        <div class="cal-daynum-cell {{ '' if cell.in_month else 'outside' }} {{ 'today' if cell.day == today else '' }} {{ 'vacation' if cell.vacation_staff else '' }}"
+             {% if cell.vacation_staff %}title="Férias: {{ cell.vacation_staff|join(', ') }}"{% endif %}>
           {{ cell.day.day }}
         </div>
         {% endfor %}

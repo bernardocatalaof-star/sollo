@@ -40,12 +40,14 @@ from app.routers import (
     monthly,
     ops as ops_router,
     pnl,
+    vacations as vacations_router,
     weekly_briefing,
 )
 from app import auth_gate
 from app.ops_seed import seed_ops
 from app.settings_store import get_setting, set_setting
 from app.sheets_sync import oauth_is_connected
+from app.vacations import upcoming_conflicts
 from app.weekly_briefing import (
     LAST_WEEKLY_BRIEFING_SETTING_KEY,
     format_cleanings_message,
@@ -86,6 +88,7 @@ app.include_router(landowner.router)
 app.include_router(ledger.router)
 app.include_router(monthly.router)
 app.include_router(pnl.router)
+app.include_router(vacations_router.router)
 app.include_router(weekly_briefing.router)
 
 
@@ -136,6 +139,7 @@ def dashboard(request: Request):
         target = settings.annual_profit_target
         profit_ytd_pct = min(max(profit_ytd / target * 100, 0), 100) if target else 0
         needs_google_connect = settings.sheets_source_mode == "oauth_user" and not oauth_is_connected(db)
+        vacation_conflicts = upcoming_conflicts(db, today)
     finally:
         db.close()
     return templates.TemplateResponse(
@@ -156,5 +160,6 @@ def dashboard(request: Request):
             "profit_ytd_pct": profit_ytd_pct,
             "annual_profit_target": target,
             "needs_google_connect": needs_google_connect,
+            "vacation_conflicts": vacation_conflicts,
         },
     )
