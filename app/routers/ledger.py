@@ -2,12 +2,14 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app.analytics import supplies_cost_per_stay_rate
 from app.config import settings
 from app.database import get_db
+from app.financial_export import build_financial_report_csv
 from app.models import Expense, ExtraRevenue
 
 router = APIRouter()
@@ -47,4 +49,17 @@ def list_ledger(request: Request, db: Session = Depends(get_db)):
             "supplies_rate": supplies_rate,
             "supplies_window": settings.supplies_rolling_window_months,
         },
+    )
+
+
+@router.get("/ledger/export/relatorio.csv")
+def export_financial_report(year: int | None = None, db: Session = Depends(get_db)):
+    year = year or date.today().year
+    content = build_financial_report_csv(db, year)
+    # A UTF-8 BOM so accented headers ("Mês", "variável"...) render correctly
+    # when opened directly in Excel/Sheets instead of guessing the encoding.
+    return Response(
+        content="\ufeff" + content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename=sollo-relatorio-financeiro-{year}.csv"},
     )

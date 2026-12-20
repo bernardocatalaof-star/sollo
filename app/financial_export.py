@@ -1,0 +1,107 @@
+"""A single CSV combining four views of the business's finances for a given
+year, ready to paste or import into a spreadsheet:
+
+  1. Manually entered Ledger revenue, by month and category.
+  2. Manually entered Ledger expenses, by month and category.
+  3. Monthly Close-out's landowner payout, split into Night fee vs Cleaning
+     fee (the only two components of what's owed -- see CabinOwed).
+  4. The other fixed/variable operating costs applied automatically each
+     month (website fees, tech tools, accounting, the supplies rolling
+     average) -- see FixedCosts.
+
+Exposed via GET /ledger/export/relatorio.csv (see app/routers/ledger.py).
+"""
+
+import csv
+import io
+from collections import defaultdict
+from datetime import date
+
+from sqlalchemy.orm import Session
+
+from app.analytics import fixed_costs_for_month, landowner_statement
+from app.models import Expense, ExtraRevenue
+
+
+def _months_of_year(year: int) -> list[date]:
+    return [date(year, m, 1) for m in range(1, 13)]
+
+
+def ledger_totals_by_month_and_category(db: Session, model, year: int) -> list[tuple[str, str, float]]:
+    """Sums a Ledger model's (Expense or ExtraRevenue) rows by (month, category)
+    for the given year, returned as sorted (month-label, category, amount) rows."""
+    start, end = date(year, 1, 1), date(year, 12, 31)
+    totals: dict[tuple[date, str], float] = defaultdict(float)
+    for row in db.query(model).filter(model.month >= start, model.month <= end).all():
+        totals[(row.month, row.category)] += row.amount
+    return sorted(
+        (month.strftime("%Y-%m"), category, round(amount, 2)) for (month, category), amount in totals.items()
+    )
+
+
+def monthly_closeout_fee_split(db: Session, year: int) -> list[tuple[str, float, float, float]]:
+    """For every month of `year`: total Night (overnight) fee and total
+    Cleaning fee owed to the landowner, summed across all cabins."""
+    rows = []
+    for month in _months_of_year(year):
+        statement = landowner_statement(db, month.year, month.month)
+        night = round(sum(c.overnight_total for c in statement.by_cabin), 2)
+        cleaning = round(sum(c.cleaning_total for c in statement.by_cabin), 2)
+        rows.append((month.strftime("%Y-%m"), night, cleaning, round(night + cleaning, 2)))
+    return rows
+
+
+def other_operating_costs(db: Session, year: int) -> list[tuple[str, float, float, float, float, float]]:
+    """For every month of `year`: the automatic fixed/variable costs other
+    than the landowner payout -- website (fixed + variable), tech tools,
+    accounting, and the supplies rolling average applied to that month's
+    closing stays."""
+    rows = []
+    for month in _months_of_year(year):
+        fc = fixed_costs_for_month(db, month.year, month.month)
+        rows.append(
+            (
+                month.strftime("%Y-%m"),
+                round(fc.website_fixed, 2),
+                round(fc.website_percentage + fc.website_per_transaction, 2),
+                round(fc.tech_tools, 2),
+                round(fc.accounting, 2),
+                round(fc.supplies_per_stay, 2),
+            )
+        )
+    return rows
+
+
+def build_financial_report_csv(db: Session, year: int) -> str:
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+
+    writer.writerow([f"Revenue mensal (Ledger, manual) — {year}"])
+    writer.writerow(["Mês", "Categoria", "Valor (EUR)"])
+    writer.writerows(ledger_totals_by_month_and_category(db, ExtraRevenue, year))
+    writer.writerow([])
+
+    writer.writerow([f"Expenses mensais (Ledger, manual), por categoria — {year}"])
+    writer.writerow(["Mês", "Categoria", "Valor (EUR)"])
+    writer.writerows(ledger_totals_by_month_and_category(db, Expense, year))
+    writer.writerow([])
+
+    writer.writerow([f"Monthly Close-out {year} — Night fee vs Cleaning fee"])
+    writer.writerow(["Mês", "Night fee (EUR)", "Cleaning fee (EUR)", "Total (EUR)"])
+    writer.writerows(monthly_closeout_fee_split(db, year))
+    writer.writerow([])
+
+    writer.writerow([f"Outros custos operacionais, fixos e variáveis — {year}"])
+    writer.writerow(
+        [
+            "Mês",
+            "Website fixo (EUR)",
+            "Website variável (EUR)",
+            "Tech tools (EUR)",
+            "Contabilidade (EUR)",
+            "Supplies, média móvel (EUR)",
+        ]
+    )
+    writer.writerows(other_operating_costs(db, year))
+
+    return buffer.getvalue()
