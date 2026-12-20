@@ -15,6 +15,12 @@ class Cabin(Base):
     # so the link can be shared with guests without exposing the cabin's DB id
     # or letting them enumerate other cabins' guidebooks.
     guide_token: Mapped[str] = mapped_column(String(32), default="")
+    # The date this cabin actually became bookable (Olivia: Jan 2025, Santiago:
+    # Sep 2025 -- both well after this app started tracking bookings). Months
+    # before it don't owe this cabin any occupancy denominator -- see
+    # app.analytics._available_days_in_month. NULL means "always available"
+    # (e.g. any cabin added later without a known launch date).
+    active_since: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     bookings: Mapped[list["Booking"]] = relationship(back_populates="cabin", foreign_keys="Booking.cabin_id")
     guidebook_sections: Mapped[list["GuidebookSection"]] = relationship(
@@ -72,6 +78,10 @@ class Booking(Base):
         return max((self.effective_check_out - self.check_in).days, 0)
 
     @property
+    def is_cancelled(self) -> bool:
+        return (self.status or "").strip().lower() == "cancelled"
+
+    @property
     def skip_landowner_fees(self) -> bool:
         """True when neither the land fee nor the cleaning fee is owed to the
         landowner -- either a manual no-show override, or the Sheet itself
@@ -79,7 +89,7 @@ class Booking(Base):
         cases (a no-show wasn't refunded; a cancellation may have kept a
         NET_PAID amount) -- only the landowner's cut of an actual stay is
         excluded, since the cabin was never really used."""
-        return bool(self.skip_cleaning_fee) or (self.status or "").strip().lower() == "cancelled"
+        return bool(self.skip_cleaning_fee) or self.is_cancelled
 
     @property
     def has_late_checkout(self) -> bool:

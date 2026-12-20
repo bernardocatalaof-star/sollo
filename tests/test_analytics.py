@@ -1,6 +1,7 @@
 from datetime import date
 
 from app.analytics import (
+    _available_days_in_month,
     cost_breakdown_by_month,
     cumulative_profit_through,
     financial_summary,
@@ -90,6 +91,66 @@ def test_financial_summary_occupancy_counts_overlapping_nights(db_session):
     # Cabin2: Aug3-5 (2 nights)
     assert summary.nights_occupied == 7
     assert summary.nights_available == 31 * 2  # 2 cabins x 31 days in August
+
+
+def test_financial_summary_occupancy_counts_a_no_show_but_not_a_cancellation(db_session):
+    cabin1, cabin2, bookings = _seed(db_session)
+    r1, r2, r3 = bookings
+    r1.skip_cleaning_fee = True  # no-show: slot was blocked, guest never showed
+    r2.status = "cancelled"  # cancelled: never happened, a "hole" instead
+    db_session.commit()
+
+    summary = financial_summary(db_session, 2026, 8)
+
+    # R-1 (no-show, 3 nights) still counts as occupied; R-2 (cancelled, 2
+    # nights) doesn't -- it's a gap instead. R-3 contributes its 2 August nights.
+    assert summary.nights_occupied == 5
+    assert summary.nights_cancelled == 2
+    assert summary.cancelled_rate == round(2 / (31 * 2), 4)
+
+
+def test_available_days_in_month_excludes_months_before_a_cabins_active_since(db_session):
+    cabin = Cabin(name="Santiago", active_since=date(2025, 9, 1))
+    db_session.add(cabin)
+    db_session.commit()
+
+    assert _available_days_in_month(cabin, 2025, 8) == 0  # a month before launch
+    assert _available_days_in_month(cabin, 2025, 9) == 30 - 1 + 1  # launched mid-month -> partial
+    assert _available_days_in_month(cabin, 2025, 10) == 31  # fully available afterwards
+
+
+def test_available_days_in_month_is_unrestricted_when_active_since_is_unset(db_session):
+    cabin = Cabin(name="Olivia")
+    db_session.add(cabin)
+    db_session.commit()
+    assert _available_days_in_month(cabin, 2020, 1) == 31  # long before the business even existed
+
+
+def test_financial_summary_nights_available_respects_each_cabins_launch_date(db_session):
+    olivia = Cabin(name="Olivia", active_since=date(2025, 1, 1))
+    santiago = Cabin(name="Santiago", active_since=date(2025, 9, 1))
+    db_session.add_all([olivia, santiago])
+    db_session.commit()
+
+    summary = financial_summary(db_session, 2025, 8)  # Santiago not launched yet
+    assert summary.nights_available == 31  # only Olivia's August
+
+
+def test_occupancy_by_cabin_and_month_respects_active_since(db_session):
+    olivia = Cabin(name="Olivia", active_since=date(2025, 1, 1))
+    santiago = Cabin(name="Santiago", active_since=date(2025, 9, 1))
+    db_session.add_all([olivia, santiago])
+    db_session.add(
+        Booking(
+            external_id="R-1", cabin=santiago, guest_name="Guest",
+            check_in=date(2025, 10, 5), check_out=date(2025, 10, 10), total_price=200,
+        )
+    )
+    db_session.commit()
+
+    months = occupancy_by_cabin_and_month(db_session, 2025, 10, months_before=1, months_after=0)
+    santiago_rate = next(c for c in months[0].cabins if c.cabin_name == "Santiago").rate
+    assert santiago_rate == round(5 / 31, 4) or abs(santiago_rate - 5 / 31) < 1e-6
 
 
 def test_financial_summary_includes_extra_revenue_in_total(db_session):

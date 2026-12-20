@@ -147,6 +147,32 @@ def test_run_data_fixes_is_idempotent(db_session):
     assert expense.category == "staff"
 
 
+def test_run_data_fixes_sets_olivia_and_santiago_launch_dates(db_session):
+    olivia = Cabin(name="Olivia")
+    santiago = Cabin(name="Santiago")
+    other = Cabin(name="Treehouse")
+    db_session.add_all([olivia, santiago, other])
+    db_session.commit()
+
+    run_data_fixes(db_session.get_bind())
+    db_session.expire_all()
+
+    assert olivia.active_since == date(2025, 1, 1)
+    assert santiago.active_since == date(2025, 9, 1)
+    assert other.active_since is None  # no known launch date -- left alone
+
+
+def test_run_data_fixes_does_not_override_a_manually_set_cabin_launch_date(db_session):
+    olivia = Cabin(name="Olivia", active_since=date(2024, 6, 1))
+    db_session.add(olivia)
+    db_session.commit()
+
+    run_data_fixes(db_session.get_bind())
+    db_session.expire_all()
+
+    assert olivia.active_since == date(2024, 6, 1)  # untouched, not reset to the default
+
+
 def test_run_data_fixes_skips_missing_tables():
     engine = create_engine("sqlite:///:memory:")
     run_data_fixes(engine)  # no "expenses" table at all -- must not raise

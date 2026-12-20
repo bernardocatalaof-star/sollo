@@ -63,6 +63,7 @@ _COLUMN_MIGRATIONS = [
     ("bookings", "skip_cleaning_fee", "BOOLEAN DEFAULT FALSE"),
     ("bookings", "override_note", "VARCHAR(300) DEFAULT ''"),
     ("cabins", "guide_token", "VARCHAR(32) DEFAULT ''"),
+    ("cabins", "active_since", "DATE"),
     ("guidebook_sections", "title_en", "VARCHAR(120) DEFAULT ''"),
     ("guidebook_sections", "body_en", "TEXT"),
 ]
@@ -164,6 +165,20 @@ def run_data_fixes(engine: Engine) -> None:
                 )
             )
             conn.execute(text("DELETE FROM cabins WHERE lower(name) = 'olivia weekend'"))
+
+    if "cabins" in table_names:
+        with engine.begin() as conn:
+            # When each cabin actually became bookable, given directly by the
+            # owner -- Olivia from Jan 2025, Santiago from Sep 2025. Occupancy's
+            # available-nights denominator excludes months before this (see
+            # app.analytics._available_days_in_month), so an early Sheet entry
+            # before the real launch doesn't drag the rate down.
+            conn.execute(
+                text("UPDATE cabins SET active_since = '2025-01-01' WHERE lower(name) = 'olivia' AND active_since IS NULL")
+            )
+            conn.execute(
+                text("UPDATE cabins SET active_since = '2025-09-01' WHERE lower(name) = 'santiago' AND active_since IS NULL")
+            )
 
 
 # Info the owner gave directly (pasted in chat, not scraped from anywhere --

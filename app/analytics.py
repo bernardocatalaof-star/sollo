@@ -33,6 +33,20 @@ def _month_bounds(year: int, month: int) -> tuple[date, date]:
     return start, end
 
 
+def _available_days_in_month(cabin: Cabin, year: int, month: int) -> int:
+    """How many days of this month count towards the occupancy denominator for
+    `cabin` -- the whole month, unless the cabin's active_since (when it
+    actually became bookable, e.g. Santiago only from Sep 2025) falls inside
+    or after it, in which case only the days from then on count. A cabin
+    with no active_since set (unknown launch date) is always fully available."""
+    start, end = _month_bounds(year, month)
+    if cabin.active_since and cabin.active_since > end:
+        return 0
+    if cabin.active_since and cabin.active_since > start:
+        start = cabin.active_since
+    return (end - start).days + 1
+
+
 def _effective_check_out_col():
     """SQL-side equivalent of Booking.effective_check_out, for use in query
     filters where a Python property can't be evaluated."""
@@ -51,10 +65,11 @@ def bookings_closing_in_month(db: Session, year: int, month: int) -> list[Bookin
     )
 
 
-def _nights_in_month(db: Session, year: int, month: int) -> list[tuple[Booking, int]]:
-    """Bookings overlapping the month, paired with how many of their nights fall
-    inside it. A night "belongs" to the month its start date falls in, so the
-    overlap window uses an EXCLUSIVE end (first day of next month)."""
+def _overlapping_nights(db: Session, year: int, month: int) -> list[tuple[Booking, int]]:
+    """Every booking overlapping the month (regardless of status), paired with
+    how many of their nights fall inside it. A night "belongs" to the month
+    its start date falls in, so the overlap window uses an EXCLUSIVE end
+    (first day of next month)."""
     start, _ = _month_bounds(year, month)
     next_month_start = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
     effective_check_out = _effective_check_out_col()
@@ -73,6 +88,22 @@ def _nights_in_month(db: Session, year: int, month: int) -> list[tuple[Booking, 
         if nights:
             result.append((booking, nights))
     return result
+
+
+def _nights_in_month(db: Session, year: int, month: int) -> list[tuple[Booking, int]]:
+    """Bookings overlapping the month that actually occupied the cabin, excluding
+    cancellations -- a no-show still counts (the slot was blocked and nobody
+    else could book it, the guest just never showed up), but a cancelled stay
+    never happened at all and is a gap, not occupancy (see
+    _cancelled_nights_in_month)."""
+    return [(b, n) for b, n in _overlapping_nights(db, year, month) if not b.is_cancelled]
+
+
+def _cancelled_nights_in_month(db: Session, year: int, month: int) -> list[tuple[Booking, int]]:
+    """The flip side of _nights_in_month: nights that were blocked by a since
+    -cancelled booking -- a "hole" in the calendar that couldn't be resold,
+    distinct from both real occupancy and genuinely open/unbooked nights."""
+    return [(b, n) for b, n in _overlapping_nights(db, year, month) if b.is_cancelled]
 
 
 @dataclass
@@ -274,6 +305,7 @@ class FinancialSummary:
     fixed_costs: FixedCosts = field(default_factory=FixedCosts)
     stays_closed: int = 0
     nights_occupied: int = 0
+    nights_cancelled: int = 0  # a "hole": the slot was blocked then cancelled, never resold
     nights_available: int = 0
     flagged_stays: int = 0
 
@@ -294,6 +326,12 @@ class FinancialSummary:
         if self.nights_available == 0:
             return 0.0
         return round(self.nights_occupied / self.nights_available, 4)
+
+    @property
+    def cancelled_rate(self) -> float:
+        if self.nights_available == 0:
+            return 0.0
+        return round(self.nights_cancelled / self.nights_available, 4)
 
 
 def financial_summary(db: Session, year: int, month: int) -> FinancialSummary:
@@ -320,10 +358,10 @@ def financial_summary(db: Session, year: int, month: int) -> FinancialSummary:
     summary.fixed_costs = fixed_costs_for_month(db, year, month)
 
     summary.nights_occupied = sum(nights for _, nights in _nights_in_month(db, year, month))
-
-    days_in_month = calendar.monthrange(year, month)[1]
-    cabin_count = db.query(Cabin).count()
-    summary.nights_available = days_in_month * cabin_count
+    summary.nights_cancelled = sum(nights for _, nights in _cancelled_nights_in_month(db, year, month))
+    summary.nights_available = sum(
+        _available_days_in_month(cabin, year, month) for cabin in db.query(Cabin).all()
+    )
 
     return summary
 
@@ -617,7 +655,6 @@ def occupancy_by_cabin_and_month(
     results = []
     for i in range(-(months_before - 1), months_after + 1):
         y, m = _shift_month(year, month, i)
-        days_in_month = calendar.monthrange(y, m)[1]
 
         nights_by_cabin = {cabin.id: 0 for cabin in cabins}
         for booking, nights in _nights_in_month(db, y, m):
@@ -629,7 +666,11 @@ def occupancy_by_cabin_and_month(
             CabinRate(
                 cabin_name=cabin.name,
                 color=colors.get(cabin.id, "#8b90a0"),
-                rate=(nights_by_cabin[cabin.id] / days_in_month) if days_in_month else 0.0,
+                rate=(
+                    nights_by_cabin[cabin.id] / _available_days_in_month(cabin, y, m)
+                    if _available_days_in_month(cabin, y, m)
+                    else 0.0
+                ),
             )
             for cabin in cabins
         ]
