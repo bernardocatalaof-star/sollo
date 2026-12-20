@@ -65,11 +65,14 @@ def bookings_closing_in_month(db: Session, year: int, month: int) -> list[Bookin
     )
 
 
-def _overlapping_nights(db: Session, year: int, month: int) -> list[tuple[Booking, int]]:
-    """Every booking overlapping the month (regardless of status), paired with
-    how many of their nights fall inside it. A night "belongs" to the month
-    its start date falls in, so the overlap window uses an EXCLUSIVE end
-    (first day of next month)."""
+def _nights_in_month(db: Session, year: int, month: int) -> list[tuple[Booking, int]]:
+    """Bookings overlapping the month that actually occupied the cabin, paired
+    with how many of their nights fall inside it. A night "belongs" to the
+    month its start date falls in, so the overlap window uses an EXCLUSIVE end
+    (first day of next month). Excludes cancellations -- a no-show still
+    counts (the slot was blocked and nobody else could book it, the guest
+    just never showed up), but a cancelled stay never happened at all, so it
+    counts for nothing, same as any other unbooked night."""
     start, _ = _month_bounds(year, month)
     next_month_start = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
     effective_check_out = _effective_check_out_col()
@@ -82,28 +85,14 @@ def _overlapping_nights(db: Session, year: int, month: int) -> list[tuple[Bookin
     )
     result = []
     for booking in overlapping:
+        if booking.is_cancelled:
+            continue
         overlap_start = max(booking.check_in, start)
         overlap_end = min(booking.effective_check_out, next_month_start)
         nights = max((overlap_end - overlap_start).days, 0)
         if nights:
             result.append((booking, nights))
     return result
-
-
-def _nights_in_month(db: Session, year: int, month: int) -> list[tuple[Booking, int]]:
-    """Bookings overlapping the month that actually occupied the cabin, excluding
-    cancellations -- a no-show still counts (the slot was blocked and nobody
-    else could book it, the guest just never showed up), but a cancelled stay
-    never happened at all and is a gap, not occupancy (see
-    _cancelled_nights_in_month)."""
-    return [(b, n) for b, n in _overlapping_nights(db, year, month) if not b.is_cancelled]
-
-
-def _cancelled_nights_in_month(db: Session, year: int, month: int) -> list[tuple[Booking, int]]:
-    """The flip side of _nights_in_month: nights that were blocked by a since
-    -cancelled booking -- a "hole" in the calendar that couldn't be resold,
-    distinct from both real occupancy and genuinely open/unbooked nights."""
-    return [(b, n) for b, n in _overlapping_nights(db, year, month) if b.is_cancelled]
 
 
 @dataclass
@@ -305,7 +294,6 @@ class FinancialSummary:
     fixed_costs: FixedCosts = field(default_factory=FixedCosts)
     stays_closed: int = 0
     nights_occupied: int = 0
-    nights_cancelled: int = 0  # a "hole": the slot was blocked then cancelled, never resold
     nights_available: int = 0
     flagged_stays: int = 0
 
@@ -326,12 +314,6 @@ class FinancialSummary:
         if self.nights_available == 0:
             return 0.0
         return round(self.nights_occupied / self.nights_available, 4)
-
-    @property
-    def cancelled_rate(self) -> float:
-        if self.nights_available == 0:
-            return 0.0
-        return round(self.nights_cancelled / self.nights_available, 4)
 
 
 def financial_summary(db: Session, year: int, month: int) -> FinancialSummary:
@@ -358,7 +340,6 @@ def financial_summary(db: Session, year: int, month: int) -> FinancialSummary:
     summary.fixed_costs = fixed_costs_for_month(db, year, month)
 
     summary.nights_occupied = sum(nights for _, nights in _nights_in_month(db, year, month))
-    summary.nights_cancelled = sum(nights for _, nights in _cancelled_nights_in_month(db, year, month))
     summary.nights_available = sum(
         _available_days_in_month(cabin, year, month) for cabin in db.query(Cabin).all()
     )

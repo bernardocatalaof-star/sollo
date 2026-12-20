@@ -92,7 +92,6 @@
   <div class="card"><div class="label">Profit</div><div class="value {{ 'good' if summary.profit >= 0 else 'bad' }}">€{{ "%.2f"|format(summary.profit) }}</div></div>
   <div class="card"><div class="label">Occupancy rate</div><div class="value">{{ "%.1f"|format(summary.occupancy_rate * 100) }}%</div>
     <div class="muted">{{ summary.nights_occupied }} / {{ summary.nights_available }} nights</div>
-    {% if summary.nights_cancelled %}<div class="muted">+ {{ summary.nights_cancelled }} nights buraco (cancelamentos)</div>{% endif %}
   </div>
   <div class="card"><div class="label">Stays closed out</div><div class="value">{{ summary.stays_closed }}</div></div>
   <div class="card"><div class="label">Flagged stays</div><div class="value {{ 'bad' if summary.flagged_stays else '' }}">{{ summary.flagged_stays }}</div></div>

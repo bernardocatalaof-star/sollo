@@ -97,16 +97,15 @@ def test_financial_summary_occupancy_counts_a_no_show_but_not_a_cancellation(db_
     cabin1, cabin2, bookings = _seed(db_session)
     r1, r2, r3 = bookings
     r1.skip_cleaning_fee = True  # no-show: slot was blocked, guest never showed
-    r2.status = "cancelled"  # cancelled: never happened, a "hole" instead
+    r2.status = "cancelled"  # cancelled: never happened -- counts for nothing
     db_session.commit()
 
     summary = financial_summary(db_session, 2026, 8)
 
     # R-1 (no-show, 3 nights) still counts as occupied; R-2 (cancelled, 2
-    # nights) doesn't -- it's a gap instead. R-3 contributes its 2 August nights.
+    # nights) doesn't count at all, same as any other unbooked night. R-3
+    # contributes its 2 August nights.
     assert summary.nights_occupied == 5
-    assert summary.nights_cancelled == 2
-    assert summary.cancelled_rate == round(2 / (31 * 2), 4)
 
 
 def test_available_days_in_month_excludes_months_before_a_cabins_active_since(db_session):
