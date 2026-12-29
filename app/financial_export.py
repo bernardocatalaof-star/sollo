@@ -1,4 +1,4 @@
-"""A single CSV combining four views of the business's finances for a given
+"""A single CSV combining five views of the business's finances for a given
 year, ready to paste or import into a spreadsheet:
 
   1. Manually entered Ledger revenue, by month and category.
@@ -8,6 +8,9 @@ year, ready to paste or import into a spreadsheet:
   4. The other fixed/variable operating costs applied automatically each
      month (website fees, tech tools, accounting, the supplies rolling
      average) -- see FixedCosts.
+  5. The full monthly Profit breakdown (the exact numbers the Dashboard and
+     Monthly Close-out use) -- booking revenue through to Profit and
+     occupancy, with no external estimation needed for any of it.
 
 Exposed via GET /ledger/export/relatorio.csv (see app/routers/ledger.py).
 """
@@ -19,7 +22,7 @@ from datetime import date
 
 from sqlalchemy.orm import Session
 
-from app.analytics import fixed_costs_for_month, landowner_statement
+from app.analytics import financial_summary, fixed_costs_for_month, landowner_statement
 from app.models import Expense, ExtraRevenue
 
 
@@ -72,6 +75,34 @@ def other_operating_costs(db: Session, year: int) -> list[tuple[str, float, floa
     return rows
 
 
+def monthly_profit_summary(
+    db: Session, year: int
+) -> list[tuple[str, float, float, float, float, float, float, float, float, int, float]]:
+    """For every month of `year`, the exact FinancialSummary breakdown the
+    Dashboard and Monthly Close-out are built from -- booking revenue through
+    to Profit and occupancy -- so nothing here needs to be estimated from the
+    Sheet or guessed from a fixed-cost model."""
+    rows = []
+    for month in _months_of_year(year):
+        s = financial_summary(db, month.year, month.month)
+        rows.append(
+            (
+                month.strftime("%Y-%m"),
+                round(s.booking_revenue, 2),
+                round(s.extra_revenue, 2),
+                s.total_revenue,
+                round(s.total_landowner_costs, 2),
+                round(s.total_other_costs, 2),
+                round(s.fixed_costs.total, 2),
+                s.total_costs,
+                s.profit,
+                s.stays_closed,
+                round(s.occupancy_rate * 100, 1),
+            )
+        )
+    return rows
+
+
 def build_financial_report_csv(db: Session, year: int) -> str:
     buffer = io.StringIO()
     writer = csv.writer(buffer)
@@ -103,5 +134,24 @@ def build_financial_report_csv(db: Session, year: int) -> str:
         ]
     )
     writer.writerows(other_operating_costs(db, year))
+    writer.writerow([])
+
+    writer.writerow([f"Profit mensal completo (exato, igual à Dashboard) — {year}"])
+    writer.writerow(
+        [
+            "Mês",
+            "Booking revenue (EUR)",
+            "Extra revenue (EUR)",
+            "Total revenue (EUR)",
+            "Landowner costs (EUR)",
+            "Other costs (EUR)",
+            "Fixed/variable costs (EUR)",
+            "Total costs (EUR)",
+            "Profit (EUR)",
+            "Stays closed",
+            "Occupancy (%)",
+        ]
+    )
+    writer.writerows(monthly_profit_summary(db, year))
 
     return buffer.getvalue()
