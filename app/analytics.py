@@ -550,13 +550,14 @@ class MonthCostBreakdown:
 def cost_breakdown_by_month(db: Session, year: int, month: int, count: int = 6) -> list[MonthCostBreakdown]:
     """Last `count` months (ending at year/month): each month's Revenue split into
     every cost category that reduces Profit, plus Profit itself, as percentages
-    that always add up to exactly 100% -- Landowner and Tech (the always-on fixed
-    costs: website, tech tools, accounting, and supplies as a rolling per-stay
-    average) come from the automatic calculations; every OTHER category is
-    whatever Ledger Expense categories actually have entries that month
-    (Maintenance, Staff, Other, or any custom category -- "supplies" itself is
-    excluded here since it's already folded into Tech), so nothing is silently
-    left out or double-counted."""
+    that always add up to exactly 100% -- Landowner, Tech (website, tech tools,
+    accounting) and Supplies (the rolling per-stay average) come from the
+    automatic calculations; every OTHER category is whatever Ledger Expense
+    categories actually have entries that month (Maintenance, Staff, Other, or
+    any custom category -- the raw "supplies" Expense entries themselves are
+    excluded here, since the Supplies share above already reflects the smoothed
+    rolling average, not the lumpy raw purchases), so nothing is silently left
+    out or double-counted."""
     fallback_idx = 0
     fallback_colors: dict[str, str] = {}
 
@@ -583,7 +584,11 @@ def cost_breakdown_by_month(db: Session, year: int, month: int, count: int = 6) 
             label = expense.category.title()
             category_totals[label] = category_totals.get(label, 0.0) + expense.amount
 
-        amounts = {"Landowner": summary.total_landowner_costs, "Tech": summary.fixed_costs.total}
+        amounts = {
+            "Landowner": summary.total_landowner_costs,
+            "Tech": round(summary.fixed_costs.total - summary.fixed_costs.supplies_per_stay, 2),
+            "Supplies": summary.fixed_costs.supplies_per_stay,
+        }
         for label, total in sorted(category_totals.items()):
             amounts[label] = round(total, 2)
 
@@ -657,5 +662,62 @@ def occupancy_by_cabin_and_month(
         ]
         results.append(
             MonthCabinOccupancy(year=y, month=m, label=date(y, m, 1).strftime("%b %Y"), cabins=cabin_rates)
+        )
+    return results
+
+
+# Friday, Saturday and Sunday nights are sold as the "weekend" package
+# (check in Friday, check out Monday); Monday-Thursday nights are the
+# "weekday" package (a 2-night midweek stay) -- date.weekday(): Mon=0..Sun=6.
+_WEEKEND_PYWEEKDAYS = {4, 5, 6}
+
+
+@dataclass
+class WeekdayWeekendOccupancy:
+    year: int
+    month: int
+    label: str
+    weekday_rate: float
+    weekend_rate: float
+
+
+def weekday_weekend_occupancy_by_month(
+    db: Session, year: int, month: int, count: int = 12
+) -> list[WeekdayWeekendOccupancy]:
+    """Last `count` months (ending at year/month): average occupancy rate
+    across both cabins, split into weekday nights vs weekend nights -- sold as
+    different packages at different prices, so a single blended occupancy
+    number hides how differently each one is actually doing."""
+    cabins = db.query(Cabin).all()
+    results = []
+    for i in range(-(count - 1), 1):
+        y, m = _shift_month(year, month, i)
+        start, end = _month_bounds(y, m)
+
+        available = {"weekday": 0, "weekend": 0}
+        day = start
+        while day <= end:
+            bucket = "weekend" if day.weekday() in _WEEKEND_PYWEEKDAYS else "weekday"
+            for cabin in cabins:
+                if not cabin.active_since or cabin.active_since <= day:
+                    available[bucket] += 1
+            day += timedelta(days=1)
+
+        occupied = {"weekday": 0, "weekend": 0}
+        for booking, nights in _nights_in_month(db, y, m):
+            overlap_start = max(booking.check_in, start)
+            for n in range(nights):
+                night = overlap_start + timedelta(days=n)
+                bucket = "weekend" if night.weekday() in _WEEKEND_PYWEEKDAYS else "weekday"
+                occupied[bucket] += 1
+
+        results.append(
+            WeekdayWeekendOccupancy(
+                year=y,
+                month=m,
+                label=date(y, m, 1).strftime("%b %Y"),
+                weekday_rate=round(occupied["weekday"] / available["weekday"], 4) if available["weekday"] else 0.0,
+                weekend_rate=round(occupied["weekend"] / available["weekend"], 4) if available["weekend"] else 0.0,
+            )
         )
     return results

@@ -17,6 +17,7 @@ from app.analytics import (
     profit_year_to_date,
     revenue_by_month,
     sales_in_month,
+    weekday_weekend_occupancy_by_month,
 )
 from app.config import settings
 from app.database import (
@@ -134,6 +135,7 @@ def dashboard(request: Request):
             [100.0] + [sum(s.pct for s in m.shares) for m in cost_breakdown_months]
         )
         cabin_occupancy_months = occupancy_by_cabin_and_month(db, today.year, today.month)
+        weekday_weekend_months = weekday_weekend_occupancy_by_month(db, today.year, today.month, count=12)
         sales = sales_in_month(db, today.year, today.month)
         profit_ytd = profit_year_to_date(db, today.year, today.month)
         target = settings.annual_profit_target
@@ -155,6 +157,7 @@ def dashboard(request: Request):
             "cost_breakdown_months": cost_breakdown_months,
             "cost_chart_max_scale": cost_chart_max_scale,
             "cabin_occupancy_months": cabin_occupancy_months,
+            "weekday_weekend_months": weekday_weekend_months,
             "sales": sales,
             "profit_ytd": profit_ytd,
             "profit_ytd_pct": profit_ytd_pct,

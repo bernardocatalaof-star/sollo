@@ -161,6 +161,26 @@
   {% endif %}
 </div>
 
+<h2>Occupancy: weekday vs weekend</h2>
+<p class="muted">Last 12 months, averaged across both cabins. Weekend = Friday, Saturday and Sunday nights (the Friday-Monday package); weekday = the rest.</p>
+<div class="bar-chart-scroll">
+  <div class="bar-chart">
+    {% for m in weekday_weekend_months %}
+    <div class="bar-chart-col {{ 'current' if (m.year, m.month) == (year, month) else '' }}">
+      <div class="occ-chart-track">
+        <div class="occ-chart-bar" style="height: {{ (m.weekday_rate * 100)|round(0, 'floor') }}%; background: var(--accent);" title="Weekday: {{ '%.0f'|format(m.weekday_rate * 100) }}%"></div>
+        <div class="occ-chart-bar" style="height: {{ (m.weekend_rate * 100)|round(0, 'floor') }}%; background: var(--warn);" title="Weekend: {{ '%.0f'|format(m.weekend_rate * 100) }}%"></div>
+      </div>
+      <div class="bar-chart-label">{{ m.label }}</div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+<div class="chart-legend">
+  <span class="legend-item"><span class="legend-swatch" style="background: var(--accent);"></span>Weekday</span>
+  <span class="legend-item"><span class="legend-swatch" style="background: var(--warn);"></span>Weekend</span>
+</div>
+
 <script>
   function centerCurrentColumn(currentId, containerId) {
     requestAnimationFrame(() => {

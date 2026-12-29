@@ -15,6 +15,7 @@ from app.analytics import (
     revenue_by_month,
     sales_in_month,
     supplies_cost_per_stay_rate,
+    weekday_weekend_occupancy_by_month,
 )
 from app.models import Booking, Cabin, Expense, ExtraRevenue
 
@@ -362,11 +363,12 @@ def test_cost_breakdown_by_month_shares_match_known_sources(db_session):
     by_label = {s.label: s for s in august.shares}
 
     summary = financial_summary(db_session, 2026, 8)
-    # "Supplies" isn't its own share -- it's smoothed into "Tech" via fixed_costs
-    # (a rolling average per stay), not shown as this month's raw Ledger amount.
-    assert by_label.keys() == {"Landowner", "Tech", "Staff", "Maintenance"}
+    # "Supplies" is its own share -- the smoothed rolling-average figure from
+    # fixed_costs, not this month's raw Ledger amount (that's excluded below).
+    assert by_label.keys() == {"Landowner", "Tech", "Supplies", "Staff", "Maintenance"}
     assert by_label["Landowner"].amount == summary.total_landowner_costs
-    assert by_label["Tech"].amount == summary.fixed_costs.total
+    assert by_label["Supplies"].amount == summary.fixed_costs.supplies_per_stay
+    assert by_label["Tech"].amount == round(summary.fixed_costs.total - summary.fixed_costs.supplies_per_stay, 2)
     assert by_label["Staff"].amount == 200.0
     assert by_label["Maintenance"].amount == 150.0
 
@@ -390,10 +392,9 @@ def test_cost_breakdown_profit_always_matches_real_financial_summary_profit(db_s
 
     # Every Expense category (including "Other" and an ad-hoc custom one) is
     # broken out as its own share, so nothing is hidden -- the chart's profit
-    # is exactly the same figure shown on the Dashboard/Monthly pages. "Supplies"
-    # is the one exception: it's smoothed into "Tech" via fixed_costs instead.
-    assert {"Landowner", "Tech", "Other", "Custom_Bucket"} <= {s.label for s in august.shares}
-    assert "Supplies" not in {s.label for s in august.shares}
+    # is exactly the same figure shown on the Dashboard/Monthly pages. Supplies
+    # shows the smoothed rolling-average share, not the raw "supplies" Expense.
+    assert {"Landowner", "Tech", "Supplies", "Other", "Custom_Bucket"} <= {s.label for s in august.shares}
     assert august.profit == summary.profit
 
 
@@ -630,3 +631,63 @@ def test_cumulative_profit_through_with_no_data_defaults_to_the_current_month_on
     today = date.today()
     cumulative = cumulative_profit_through(db_session, today.year, today.month)
     assert cumulative == financial_summary(db_session, today.year, today.month).profit
+
+
+def test_weekday_weekend_occupancy_splits_nights_by_day_of_week(db_session):
+    cabin = Cabin(name="Olivia")
+    other = Cabin(name="Santiago")
+    db_session.add_all([cabin, other])
+    db_session.flush()
+    # Aug 1 2026 (Sat) -> Aug 6 2026 (Thu): nights are Sat, Sun, Mon, Tue, Wed
+    # -- 2 weekend nights (Sat, Sun) + 3 weekday nights (Mon, Tue, Wed).
+    db_session.add(
+        Booking(
+            external_id="R-1", cabin=cabin, guest_name="Guest",
+            check_in=date(2026, 8, 1), check_out=date(2026, 8, 6), total_price=500,
+        )
+    )
+    db_session.commit()
+
+    months = weekday_weekend_occupancy_by_month(db_session, 2026, 8, count=1)
+    august = months[0]
+
+    # August 2026 has 14 Fri/Sat/Sun calendar days and 17 Mon-Thu days, x 2 cabins.
+    assert august.weekend_rate == round(2 / (14 * 2), 4)
+    assert august.weekday_rate == round(3 / (17 * 2), 4)
+
+
+def test_weekday_weekend_occupancy_excludes_cancelled_bookings(db_session):
+    cabin = Cabin(name="Olivia")
+    db_session.add(cabin)
+    db_session.flush()
+    db_session.add(
+        Booking(
+            external_id="R-1", cabin=cabin, guest_name="Guest", status="cancelled",
+            check_in=date(2026, 8, 1), check_out=date(2026, 8, 6), total_price=500,
+        )
+    )
+    db_session.commit()
+
+    august = weekday_weekend_occupancy_by_month(db_session, 2026, 8, count=1)[0]
+    assert august.weekend_rate == 0.0
+    assert august.weekday_rate == 0.0
+
+
+def test_weekday_weekend_occupancy_respects_cabin_active_since(db_session):
+    cabin = Cabin(name="Santiago", active_since=date(2025, 9, 1))
+    db_session.add(cabin)
+    db_session.commit()
+
+    months = weekday_weekend_occupancy_by_month(db_session, 2025, 8, count=1)
+    # The cabin wasn't active yet in August 2025 -- no nights available at all.
+    assert months[0].weekday_rate == 0.0
+    assert months[0].weekend_rate == 0.0
+
+
+def test_weekday_weekend_occupancy_covers_the_requested_number_of_months(db_session):
+    months = weekday_weekend_occupancy_by_month(db_session, 2026, 8, count=12)
+    assert [(m.year, m.month) for m in months] == [
+        (2025, 9), (2025, 10), (2025, 11), (2025, 12),
+        (2026, 1), (2026, 2), (2026, 3), (2026, 4),
+        (2026, 5), (2026, 6), (2026, 7), (2026, 8),
+    ]
