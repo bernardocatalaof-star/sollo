@@ -2,7 +2,9 @@ from datetime import date
 
 from app.financial_export import (
     build_financial_report_csv,
+    build_monthly_matrix_csv,
     ledger_totals_by_month_and_category,
+    monthly_breakdown_matrix,
     monthly_closeout_fee_split,
     monthly_profit_summary,
     other_operating_costs,
@@ -114,3 +116,36 @@ def test_build_financial_report_csv_has_all_five_sections(db_session):
     assert "Profit mensal completo (exato, igual à Dashboard) — 2026" in csv_text
     assert "2026-02,staff,200.0" in csv_text
     assert "2026-02,booking,50.0" in csv_text
+
+
+def test_monthly_breakdown_matrix_splits_weekday_vs_weekend_revenue(db_session):
+    cabin = Cabin(name="Olivia")
+    db_session.add(cabin)
+    db_session.flush()
+    db_session.add_all(
+        [
+            Booking(external_id="R-WEEKEND", cabin=cabin, guest_name="A",
+                    check_in=date(2026, 7, 31), check_out=date(2026, 8, 3), total_price=490, status="completed"),
+            Booking(external_id="R-WEEKDAY", cabin=cabin, guest_name="B",
+                    check_in=date(2026, 8, 3), check_out=date(2026, 8, 5), total_price=278, status="completed"),
+        ]
+    )
+    db_session.add(ExtraRevenue(month=date(2026, 8, 1), category="gift_card", amount=50.0))
+    db_session.commit()
+
+    month_labels, rows = monthly_breakdown_matrix(db_session, 2026)
+    by_label = dict(rows)
+
+    assert month_labels[7] == "2026-08"  # August is the 8th column
+    assert by_label["Revenue — Estadias fim-de-semana"][7] == 490.0
+    assert by_label["Revenue — Estadias semana"][7] == 278.0
+    assert by_label["Extra revenue — Gift cards"][7] == 50.0
+    assert by_label["Custos — Landowner"][7] > 0
+    assert len(by_label["Profit"]) == 12
+
+
+def test_build_monthly_matrix_csv_has_header_and_profit_row(db_session):
+    csv_text = build_monthly_matrix_csv(db_session, 2026)
+    lines = csv_text.strip().splitlines()
+    assert lines[0] == "Categoria," + ",".join(f"2026-{m:02d}" for m in range(1, 13))
+    assert lines[-1].startswith("Profit,")

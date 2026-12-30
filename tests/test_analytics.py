@@ -13,6 +13,7 @@ from app.analytics import (
     profit_by_month,
     profit_year_to_date,
     revenue_by_month,
+    revenue_by_stay_type_and_month,
     sales_in_month,
     supplies_cost_per_stay_rate,
     weekday_weekend_occupancy_by_month,
@@ -687,6 +688,30 @@ def test_weekday_weekend_occupancy_respects_cabin_active_since(db_session):
     # The cabin wasn't active yet in August 2025 -- no nights available at all.
     assert months[0].weekday_rate == 0.0
     assert months[0].weekend_rate == 0.0
+
+
+def test_revenue_by_stay_type_and_month_splits_by_checkin_weekday(db_session):
+    cabin = Cabin(name="Olivia")
+    db_session.add(cabin)
+    db_session.flush()
+    db_session.add_all(
+        [
+            # Check-in Friday 2026-07-31 -> the weekend package.
+            Booking(external_id="R-WEEKEND", cabin=cabin, guest_name="A",
+                    check_in=date(2026, 7, 31), check_out=date(2026, 8, 3), total_price=490, status="completed"),
+            # Check-in Monday 2026-08-03 -> a weekday package.
+            Booking(external_id="R-WEEKDAY", cabin=cabin, guest_name="B",
+                    check_in=date(2026, 8, 3), check_out=date(2026, 8, 5), total_price=278, status="completed"),
+        ]
+    )
+    db_session.commit()
+
+    weekday_rev, weekend_rev = revenue_by_stay_type_and_month(db_session, 2026, 8)
+
+    assert weekend_rev == 490.0
+    assert weekday_rev == 278.0
+    summary = financial_summary(db_session, 2026, 8)
+    assert round(weekday_rev + weekend_rev, 2) == round(summary.booking_revenue, 2)
 
 
 def test_weekday_weekend_occupancy_covers_the_requested_number_of_months(db_session):

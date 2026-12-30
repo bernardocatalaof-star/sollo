@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.analytics import supplies_cost_per_stay_rate
 from app.config import settings
 from app.database import get_db
-from app.financial_export import build_financial_report_csv
+from app.financial_export import build_financial_report_csv, build_monthly_matrix_csv
 from app.models import Expense, ExtraRevenue
 
 router = APIRouter()
@@ -62,4 +62,15 @@ def export_financial_report(year: int | None = None, db: Session = Depends(get_d
         content="\ufeff" + content,
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f"attachment; filename=sollo-relatorio-financeiro-{year}.csv"},
+    )
+
+
+@router.get("/ledger/export/matriz.csv")
+def export_monthly_matrix(year: int | None = None, db: Session = Depends(get_db)):
+    year = year or date.today().year
+    content = build_monthly_matrix_csv(db, year)
+    return Response(
+        content="\ufeff" + content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename=sollo-matriz-{year}.csv"},
     )

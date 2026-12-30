@@ -65,6 +65,22 @@ def bookings_closing_in_month(db: Session, year: int, month: int) -> list[Bookin
     )
 
 
+def revenue_by_stay_type_and_month(db: Session, year: int, month: int) -> tuple[float, float]:
+    """Booking revenue closing this month (same bookings and amounts as
+    financial_summary.booking_revenue), split into the weekday package vs the
+    Friday-Monday weekend package -- identified by the stay's check-in day of
+    week, since the business only ever checks guests in on Monday, Wednesday
+    or Friday, and Friday is the one weekend check-in day."""
+    weekday_total = 0.0
+    weekend_total = 0.0
+    for booking in bookings_closing_in_month(db, year, month):
+        if booking.check_in.weekday() == 4:  # Friday
+            weekend_total += booking.total_price
+        else:
+            weekday_total += booking.total_price
+    return round(weekday_total, 2), round(weekend_total, 2)
+
+
 def _nights_in_month(db: Session, year: int, month: int) -> list[tuple[Booking, int]]:
     """Bookings overlapping the month that actually occupied the cabin, paired
     with how many of their nights fall inside it. A night "belongs" to the

@@ -22,7 +22,13 @@ from datetime import date
 
 from sqlalchemy.orm import Session
 
-from app.analytics import financial_summary, fixed_costs_for_month, landowner_statement
+from app.analytics import (
+    cost_breakdown_by_month,
+    financial_summary,
+    fixed_costs_for_month,
+    landowner_statement,
+    revenue_by_stay_type_and_month,
+)
 from app.models import Expense, ExtraRevenue
 
 
@@ -102,6 +108,64 @@ def monthly_profit_summary(
             )
         )
     return rows
+
+
+_EXTRA_REVENUE_ROW_LABELS = {"gift_card": "Extra revenue — Gift cards", "booking": "Extra revenue — Bookings"}
+
+
+def monthly_breakdown_matrix(db: Session, year: int) -> tuple[list[str], list[tuple[str, list[float]]]]:
+    """One row per revenue/cost category, one column per month of `year`,
+    ending with Profit -- the same numbers as the Dashboard/Monthly Close-out
+    (financial_summary, cost_breakdown_by_month), laid out with months across
+    instead of down. Revenue is split into weekday vs weekend stays (see
+    revenue_by_stay_type_and_month); costs follow the exact categories shown
+    in the Revenue breakdown chart (Landowner, Tech, Supplies, Social
+    Security, plus whichever Ledger Expense categories have entries that
+    month), so a category only appears as a row if some month actually has it."""
+    months = _months_of_year(year)
+
+    revenue_rows: dict[str, list[float]] = {
+        "Revenue — Estadias semana": [0.0] * 12,
+        "Revenue — Estadias fim-de-semana": [0.0] * 12,
+    }
+    cost_rows: dict[str, list[float]] = {}
+    profit_row = [0.0] * 12
+
+    for i, month in enumerate(months):
+        year_i, month_i = month.year, month.month
+
+        weekday_rev, weekend_rev = revenue_by_stay_type_and_month(db, year_i, month_i)
+        revenue_rows["Revenue — Estadias semana"][i] = weekday_rev
+        revenue_rows["Revenue — Estadias fim-de-semana"][i] = weekend_rev
+
+        for extra in db.query(ExtraRevenue).filter(ExtraRevenue.month == month).all():
+            label = _EXTRA_REVENUE_ROW_LABELS.get(extra.category, f"Extra revenue — {extra.category.title()}")
+            revenue_rows.setdefault(label, [0.0] * 12)
+            revenue_rows[label][i] = round(revenue_rows[label][i] + extra.amount, 2)
+
+        breakdown = cost_breakdown_by_month(db, year_i, month_i, count=1)[0]
+        for share in breakdown.shares:
+            label = f"Custos — {share.label}"
+            cost_rows.setdefault(label, [0.0] * 12)
+            cost_rows[label][i] = share.amount
+
+        profit_row[i] = breakdown.profit
+
+    month_labels = [m.strftime("%Y-%m") for m in months]
+    rows = list(revenue_rows.items()) + list(cost_rows.items()) + [("Profit", profit_row)]
+    return month_labels, rows
+
+
+def build_monthly_matrix_csv(db: Session, year: int) -> str:
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+
+    month_labels, rows = monthly_breakdown_matrix(db, year)
+    writer.writerow(["Categoria", *month_labels])
+    for label, values in rows:
+        writer.writerow([label, *values])
+
+    return buffer.getvalue()
 
 
 def build_financial_report_csv(db: Session, year: int) -> str:
