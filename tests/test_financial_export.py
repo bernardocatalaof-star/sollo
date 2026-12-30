@@ -65,10 +65,11 @@ def test_other_operating_costs_includes_flat_fees_every_month(db_session):
     rows = other_operating_costs(db_session, 2026)
 
     assert len(rows) == 12
-    for month_label, website_fixed, website_variable, tech_tools, accounting, supplies in rows:
+    for month_label, website_fixed, website_variable, tech_tools, accounting, social_security, supplies in rows:
         assert website_fixed == 200.0
         assert tech_tools == 66.0
-        assert accounting == 200.0
+        assert accounting == 246.0
+        assert social_security == 184.0
         assert website_variable == 0.0  # no bookings closing this year in this test
         assert supplies == 0.0
 

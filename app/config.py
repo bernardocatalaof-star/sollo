@@ -78,7 +78,8 @@ class Settings(BaseSettings):
     website_percentage_fee: float = 0.04
     website_per_transaction_fee: float = 0.25
     tech_tools_fee: float = 66.0
-    accounting_fee: float = 200.0
+    accounting_fee: float = 246.0
+    social_security_fee: float = 184.0
 
     # Supplies (e.g. cleaning products, toiletries) are bought in irregular,
     # lumpy batches -- not evenly every month -- so instead of expensing each

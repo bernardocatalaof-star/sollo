@@ -6,8 +6,8 @@ year, ready to paste or import into a spreadsheet:
   3. Monthly Close-out's landowner payout, split into Night fee vs Cleaning
      fee (the only two components of what's owed -- see CabinOwed).
   4. The other fixed/variable operating costs applied automatically each
-     month (website fees, tech tools, accounting, the supplies rolling
-     average) -- see FixedCosts.
+     month (website fees, tech tools, accounting, social security, the
+     supplies rolling average) -- see FixedCosts.
   5. The full monthly Profit breakdown (the exact numbers the Dashboard and
      Monthly Close-out use) -- booking revenue through to Profit and
      occupancy, with no external estimation needed for any of it.
@@ -54,11 +54,11 @@ def monthly_closeout_fee_split(db: Session, year: int) -> list[tuple[str, float,
     return rows
 
 
-def other_operating_costs(db: Session, year: int) -> list[tuple[str, float, float, float, float, float]]:
+def other_operating_costs(db: Session, year: int) -> list[tuple[str, float, float, float, float, float, float]]:
     """For every month of `year`: the automatic fixed/variable costs other
     than the landowner payout -- website (fixed + variable), tech tools,
-    accounting, and the supplies rolling average applied to that month's
-    closing stays."""
+    accounting, social security, and the supplies rolling average applied to
+    that month's closing stays."""
     rows = []
     for month in _months_of_year(year):
         fc = fixed_costs_for_month(db, month.year, month.month)
@@ -69,6 +69,7 @@ def other_operating_costs(db: Session, year: int) -> list[tuple[str, float, floa
                 round(fc.website_percentage + fc.website_per_transaction, 2),
                 round(fc.tech_tools, 2),
                 round(fc.accounting, 2),
+                round(fc.social_security, 2),
                 round(fc.supplies_per_stay, 2),
             )
         )
@@ -130,6 +131,7 @@ def build_financial_report_csv(db: Session, year: int) -> str:
             "Website variável (EUR)",
             "Tech tools (EUR)",
             "Contabilidade (EUR)",
+            "Segurança Social (EUR)",
             "Supplies, média móvel (EUR)",
         ]
     )

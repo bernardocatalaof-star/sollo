@@ -255,6 +255,7 @@ class FixedCosts:
     website_per_transaction: float = 0.0
     tech_tools: float = 0.0
     accounting: float = 0.0
+    social_security: float = 0.0
     supplies_rate_per_stay: float = 0.0  # informational: the €/stay rate applied this month
     supplies_per_stay: float = 0.0  # supplies_rate_per_stay x stays closing this month
 
@@ -264,7 +265,9 @@ class FixedCosts:
 
     @property
     def total(self) -> float:
-        return round(self.website_total + self.tech_tools + self.accounting + self.supplies_per_stay, 2)
+        return round(
+            self.website_total + self.tech_tools + self.accounting + self.social_security + self.supplies_per_stay, 2
+        )
 
 
 def fixed_costs_for_month(db: Session, year: int, month: int) -> FixedCosts:
@@ -278,6 +281,7 @@ def fixed_costs_for_month(db: Session, year: int, month: int) -> FixedCosts:
         website_per_transaction=round(len(closing_bookings) * settings.website_per_transaction_fee, 2),
         tech_tools=settings.tech_tools_fee,
         accounting=settings.accounting_fee,
+        social_security=settings.social_security_fee,
         supplies_rate_per_stay=round(supplies_rate, 2),
         supplies_per_stay=round(len(closing_bookings) * supplies_rate, 2),
     )
@@ -520,6 +524,7 @@ _COST_SHARE_COLORS = {
     "Landowner": "#4f8cff",
     "Tech": "#3ac1c9",
     "Supplies": "#e8b339",
+    "Social Security": "#d4a373",
     "Maintenance": "#a97ff0",
     "Staff": "#f0955d",
     "Other": "#8d99ae",
@@ -550,14 +555,14 @@ class MonthCostBreakdown:
 def cost_breakdown_by_month(db: Session, year: int, month: int, count: int = 6) -> list[MonthCostBreakdown]:
     """Last `count` months (ending at year/month): each month's Revenue split into
     every cost category that reduces Profit, plus Profit itself, as percentages
-    that always add up to exactly 100% -- Landowner, Tech (website, tech tools,
-    accounting) and Supplies (the rolling per-stay average) come from the
-    automatic calculations; every OTHER category is whatever Ledger Expense
-    categories actually have entries that month (Maintenance, Staff, Other, or
-    any custom category -- the raw "supplies" Expense entries themselves are
-    excluded here, since the Supplies share above already reflects the smoothed
-    rolling average, not the lumpy raw purchases), so nothing is silently left
-    out or double-counted."""
+    that always add up to exactly 100% -- Landowner, Tech (website + tech tools
+    + accounting), Social Security and Supplies (the rolling per-stay average)
+    come from the automatic calculations; every OTHER category is whatever
+    Ledger Expense categories actually have entries that month (Maintenance,
+    Staff, Other, or any custom category -- the raw "supplies" Expense entries
+    themselves are excluded here, since the Supplies share above already
+    reflects the smoothed rolling average, not the lumpy raw purchases), so
+    nothing is silently left out or double-counted."""
     fallback_idx = 0
     fallback_colors: dict[str, str] = {}
 
@@ -580,13 +585,17 @@ def cost_breakdown_by_month(db: Session, year: int, month: int, count: int = 6) 
         category_totals: dict[str, float] = {}
         for expense in db.query(Expense).filter(Expense.month == month_start).all():
             if expense.category == "supplies":
-                continue  # already folded into the Tech share via fixed_costs
+                continue  # shown via the smoothed Supplies share below instead
             label = expense.category.title()
             category_totals[label] = category_totals.get(label, 0.0) + expense.amount
 
         amounts = {
             "Landowner": summary.total_landowner_costs,
-            "Tech": round(summary.fixed_costs.total - summary.fixed_costs.supplies_per_stay, 2),
+            "Tech": round(
+                summary.fixed_costs.total - summary.fixed_costs.social_security - summary.fixed_costs.supplies_per_stay,
+                2,
+            ),
+            "Social Security": summary.fixed_costs.social_security,
             "Supplies": summary.fixed_costs.supplies_per_stay,
         }
         for label, total in sorted(category_totals.items()):

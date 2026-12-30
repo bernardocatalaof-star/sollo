@@ -244,9 +244,10 @@ def test_fixed_costs_for_month_charges_flat_fees_even_with_no_bookings(db_sessio
     assert costs.website_percentage == 0.0
     assert costs.website_per_transaction == 0.0
     assert costs.tech_tools == 66.0
-    assert costs.accounting == 200.0
+    assert costs.accounting == 246.0
+    assert costs.social_security == 184.0
     assert costs.website_total == 200.0
-    assert costs.total == 466.0
+    assert costs.total == 696.0
 
 
 def test_fixed_costs_for_month_adds_website_percentage_and_per_transaction_fee(db_session):
@@ -261,7 +262,7 @@ def test_fixed_costs_for_month_adds_website_percentage_and_per_transaction_fee(d
     assert costs.website_total == 220.5  # 200 + 20 + 0.5
     assert costs.supplies_rate_per_stay == 12.5  # €25 / 2 stays closing within the 6-month window
     assert costs.supplies_per_stay == 25.0  # €12.5/stay x 2 stays closing this month
-    assert costs.total == round(220.5 + 66.0 + 200.0 + 25.0, 2)
+    assert costs.total == round(220.5 + 66.0 + 246.0 + 184.0 + 25.0, 2)
 
 
 def test_supplies_cost_per_stay_rate_smooths_a_lumpy_purchase_across_the_window(db_session):
@@ -305,7 +306,7 @@ def test_fixed_costs_only_counts_bookings_closing_in_month_not_extra_revenue(db_
 def test_financial_summary_deducts_fixed_costs_from_profit(db_session):
     _seed(db_session)
     summary = financial_summary(db_session, 2026, 8)
-    assert summary.fixed_costs.total == round(220.5 + 66.0 + 200.0 + 25.0, 2)
+    assert summary.fixed_costs.total == round(220.5 + 66.0 + 246.0 + 184.0 + 25.0, 2)
     assert summary.profit == round(summary.total_revenue - summary.total_costs, 2)
 
 
@@ -363,12 +364,16 @@ def test_cost_breakdown_by_month_shares_match_known_sources(db_session):
     by_label = {s.label: s for s in august.shares}
 
     summary = financial_summary(db_session, 2026, 8)
-    # "Supplies" is its own share -- the smoothed rolling-average figure from
-    # fixed_costs, not this month's raw Ledger amount (that's excluded below).
-    assert by_label.keys() == {"Landowner", "Tech", "Supplies", "Staff", "Maintenance"}
+    # "Supplies" and "Social Security" are their own shares -- not this
+    # month's raw Ledger amount (there is none for social security), lumped
+    # into "Tech" instead.
+    assert by_label.keys() == {"Landowner", "Tech", "Supplies", "Social Security", "Staff", "Maintenance"}
     assert by_label["Landowner"].amount == summary.total_landowner_costs
     assert by_label["Supplies"].amount == summary.fixed_costs.supplies_per_stay
-    assert by_label["Tech"].amount == round(summary.fixed_costs.total - summary.fixed_costs.supplies_per_stay, 2)
+    assert by_label["Social Security"].amount == summary.fixed_costs.social_security
+    assert by_label["Tech"].amount == round(
+        summary.fixed_costs.total - summary.fixed_costs.social_security - summary.fixed_costs.supplies_per_stay, 2
+    )
     assert by_label["Staff"].amount == 200.0
     assert by_label["Maintenance"].amount == 150.0
 
